@@ -1,4 +1,4 @@
-import type { DisplayInfo, ScreenFrame } from '@fristy/protocol';
+import type { DisplayInfo, PcUpdateState, ScreenFrame } from '@fristy/protocol';
 
 /**
  * Capabilities that need Electron (screen capture, clipboard, notifications,
@@ -18,4 +18,11 @@ export interface DesktopBridge {
   notify(title: string, body: string): void;
   /** Opens a file with its default application. Resolves to an error message or ''. */
   openPath(file: string): Promise<string>;
+  /** PC app updates (absent in tests / development builds) */
+  update?: {
+    state(): PcUpdateState;
+    check(): Promise<void>;
+    /** quits and runs the downloaded installer; false when nothing is ready */
+    install(): boolean;
+  };
 }

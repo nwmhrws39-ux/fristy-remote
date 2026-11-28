@@ -161,6 +161,7 @@ export class FristyCore extends EventEmitter<CoreEvents> {
       pairing: this.pairing,
       handlers,
       ownerLock: () => this.ownerLockMessage(),
+      updateOnly: () => this.updateRequired,
       host: () => ({
         hostId: encodeBase64(opts.identity.publicKey),
         computerName: this.computerName,
@@ -331,7 +332,6 @@ export class FristyCore extends EventEmitter<CoreEvents> {
   private ownerLockMessage(): string | null {
     if (this.opts.requireLegalAcceptance && !isAccepted(this.legalAcceptance()))
       return 'FRISTY Remote on this PC is waiting for its owner to accept the terms. Open FRISTY Remote on the PC.';
-    if (this.updateRequired) return this.updateRequired;
     const o = this.owner.status;
     if (o.admin) return null;
     // a scheduled maintenance window starts on time, even between check-ins
@@ -346,10 +346,8 @@ export class FristyCore extends EventEmitter<CoreEvents> {
   setUpdateRequired(message: string | null) {
     if (message === this.updateRequired) return;
     this.updateRequired = message;
-    if (message) {
-      this.server.disconnectAll(message);
-      this.store.log('info', 'update', message);
-    }
+    // Phones stay connected in update-only mode, so the update can be installed from the phone.
+    if (message) this.store.log('info', 'update', message);
     this.emitState();
   }
 

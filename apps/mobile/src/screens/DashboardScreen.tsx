@@ -6,6 +6,7 @@ import { font, radius, spacing } from '@fristy/ui';
 import { useApp } from '../theme';
 import { useConnection } from '../connection/hooks';
 import { Card, Muted, NotAllowed, Pill, Sparkline, StatusDot } from '../components/ui';
+import { PcUpdateCard } from '../update/PcUpdate';
 
 export function DashboardScreen() {
   const { c, t, row, align } = useApp();
@@ -18,6 +19,7 @@ export function DashboardScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}>
+      <PcUpdateCard />
       <Card style={{ borderColor: online ? c.accent + '66' : c.cardBorder }}>
         <View style={{ flexDirection: row, alignItems: 'center', gap: spacing.md }}>
           <StatusDot online={online} />

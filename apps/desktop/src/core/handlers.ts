@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { AudioState, EventName, METHODS, MethodName, MethodResults, ServerEvents, SystemStats } from '@fristy/protocol';
+import type { AudioState, EventName, METHODS, MethodName, MethodResults, ServerEvents, SystemStats, PcUpdateState } from '@fristy/protocol';
 import type { Platform, ProcessInfo } from './platform/types';
 import { PlatformError } from './platform/types';
 import type { HandlerContext } from './server';
@@ -56,6 +56,9 @@ export function createHandlers(d: HandlerDeps): Handlers {
     return disp;
   };
 
+  const updateState = (): PcUpdateState =>
+    d.desktop?.update?.state() ?? { status: 'disabled', current: null, version: null, percent: null, error: null, held: null, needsApproval: false, required: false };
+
   const mediaKey = { playPause: 'mediaPlayPause', next: 'mediaNext', previous: 'mediaPrevious', stop: 'mediaStop' } as const;
 
   const wrapPlatform = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -67,7 +70,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     }
   };
 
-  const methods: Omit<MethodHandlers, 'screen.displays' | 'screen.frame' | 'screen.cursor' | 'input.moveTo' | 'clipboard.get' | 'clipboard.set' | 'files.open' | 'system.message'> = {
+  const methods: Omit<MethodHandlers, 'screen.displays' | 'screen.frame' | 'screen.cursor' | 'input.moveTo' | 'clipboard.get' | 'clipboard.set' | 'files.open' | 'system.message' | 'app.update' | 'app.updateCheck' | 'app.updateInstall'> = {
     'session.ping': async (_c, p) => ({ t: p.t, serverTime: Date.now() }),
     'session.subscribeStats': async (c, p) => {
       c.setStatsSubscription(p.enabled);
@@ -249,6 +252,26 @@ export function createHandlers(d: HandlerDeps): Handlers {
           d.log?.('warn', 'speech', `Read aloud failed: ${reason}`);
           return { ok: true, spoken: false, speakError: reason };
         }
+      },
+
+      /* ---- PC app updates from the phone ---- */
+      'app.update': async () => updateState(),
+      'app.updateCheck': async () => {
+        await d.desktop?.update?.check().catch(() => undefined);
+        // give the updater a moment to report "checking"/"available"
+        await new Promise((r) => setTimeout(r, 1500));
+        return updateState();
+      },
+      'app.updateInstall': async (c) => {
+        const u = d.desktop?.update;
+        const st = updateState();
+        if (!u || st.status === 'disabled') throw err('unsupported', 'Updates are not available in this build');
+        if (st.status !== 'ready') throw err('bad_request', st.status === 'downloading' ? `Still downloading (${st.percent ?? 0}%)` : 'No downloaded update to install');
+        d.log?.('warn', 'update', `${c.deviceName} started installing FRISTY Remote ${st.version ?? ''} from the phone`);
+        bridge().notify('FRISTY Remote', `Installing update ${st.version ?? ''} – requested from ${c.deviceName}. Windows may ask for permission.`);
+        // reply first, then quit and run the installer
+        setTimeout(() => u.install(), 1500);
+        return { ok: true, needsApproval: st.needsApproval };
       }
     } as MethodHandlers,
     onDisconnect: (deviceId) => d.files.cancelDevice(deviceId)

@@ -173,7 +173,29 @@ const desktopBridge: DesktopBridge = {
   notify(title, body) {
     if (Notification.isSupported()) new Notification({ title, body }).show();
   },
-  openPath: (file) => shell.openPath(file)
+  openPath: (file) => shell.openPath(file),
+  update: {
+    state() {
+      const st = updater.state;
+      return {
+        status: st.status,
+        current: 'current' in st ? st.current : app.getVersion(),
+        version: 'version' in st ? st.version : null,
+        percent: 'percent' in st ? st.percent : null,
+        error: st.status === 'error' ? st.error : null,
+        held: st.status === 'none' ? (st.held ?? null) : null,
+        // the installer is per-machine: Windows asks for administrator approval on the PC screen
+        needsApproval: process.platform === 'win32',
+        required: updater.required
+      };
+    },
+    check: () => updater.check(),
+    install: () => {
+      if (updater.state.status !== 'ready') return false;
+      updater.install();
+      return true;
+    }
+  }
 };
 
 /* -------------------- tray -------------------- */
@@ -284,7 +306,7 @@ app.whenReady().then(async () => {
   registerIpc(core, secrets, trusted, updater);
   updater.on('state', (st) => {
     send('update', st);
-    core.setUpdateRequired(updater.required ? `A new version of FRISTY Remote${'version' in st && st.version ? ` (${st.version})` : ''} is available. Open FRISTY Remote on the PC and click "Update now".` : null);
+    core.setUpdateRequired(updater.required ? `A new version of FRISTY Remote${'version' in st && st.version ? ` (${st.version})` : ''} must be installed first. Install it from the phone (Dashboard → Update PC) or click "Update now" on the PC.` : null);
     updateTray();
   });
 

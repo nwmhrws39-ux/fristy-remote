@@ -130,15 +130,17 @@ describe('clipboard, messages, open on PC', () => {
 });
 
 describe('mandatory updates', () => {
-  it('refuses phones while an update must be installed, then works again', async () => {
+  it('while an update must be installed, phones connect in update-only mode, then everything works again', async () => {
     const { identity, client } = await pairDevice(core, ['monitor']);
     client.close();
-    core.setUpdateRequired('A new version is available. Click "Update now" on the PC.');
-    await code(authClient(core, identity).connect(), 'remote_disabled');
+    core.setUpdateRequired('A new version must be installed first.');
+    const c = authClient(core, identity);
+    clients.push(c);
+    await expect(c.connect()).resolves.toMatchObject({ paired: false });
+    await code(c.call('system.stats', {}), 'forbidden');
+    await expect(c.call('app.update', {})).resolves.toMatchObject({ status: 'disabled' });
     core.setUpdateRequired(null);
-    const ok = authClient(core, identity);
-    clients.push(ok);
-    await expect(ok.connect()).resolves.toMatchObject({ paired: false });
+    await expect(c.call('system.stats', {})).resolves.toMatchObject({ ts: expect.any(Number) });
   });
 });
 

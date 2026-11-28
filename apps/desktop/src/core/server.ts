@@ -71,7 +71,12 @@ export interface ServerDeps {
   now?: () => number;
   /** when the app owner has locked FRISTY Remote: the message to show; null when unlocked */
   ownerLock?: () => string | null;
+  /** when set, a newer PC version must be installed first: only update-related methods are allowed */
+  updateOnly?: () => string | null;
 }
+
+/** What a phone may still do while the PC waits for a mandatory update. */
+const UPDATE_ONLY_METHODS = new Set(['session.ping', 'system.info', 'app.update', 'app.updateCheck', 'app.updateInstall']);
 
 interface Session {
   id: string;
@@ -366,6 +371,8 @@ export class ControlServer extends EventEmitter<ServerEventsMap> {
     const fail = (code: ErrorCode, message: string) => reply({ kind: 'res', id, ok: false, error: { code, message } });
 
     if (!isMethodName(method)) return fail('unknown_method', 'unknown method');
+    const updateOnly = this.deps.updateOnly?.();
+    if (updateOnly && !UPDATE_ONLY_METHODS.has(method)) return fail('forbidden', updateOnly);
     const def = METHODS[method];
     if (!s.limiter.take(s.device.id, method.startsWith('input.') || method === 'screen.cursor' ? 1 : method === 'screen.frame' ? 20 : 5)) return fail('rate_limited', 'slow down');
 

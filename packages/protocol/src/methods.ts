@@ -308,7 +308,12 @@ export const METHODS = {
   'system.message': {
     permission: 'apps',
     params: z.object({ text: z.string().min(1).max(300), speak: z.boolean() }).strict()
-  }
+  },
+
+  /* PC app updates, controlled from the phone */
+  'app.update': { permission: 'monitor', params: empty },
+  'app.updateCheck': { permission: 'monitor', params: empty },
+  'app.updateInstall': { permission: 'power', params: z.object({ confirm: z.literal(true) }).strict() }
 } as const satisfies Record<string, { permission: Permission | null; params: z.ZodType }>;
 
 export type MethodName = keyof typeof METHODS;
@@ -367,6 +372,25 @@ export interface MethodResults {
   'clipboard.set': { ok: true };
   'files.open': { ok: true };
   'system.message': { ok: true; spoken: boolean; speakError: string | null };
+  'app.update': PcUpdateState;
+  'app.updateCheck': PcUpdateState;
+  'app.updateInstall': { ok: true; needsApproval: boolean };
+}
+
+/** Update status of the PC app as seen from the phone. */
+export interface PcUpdateState {
+  status: 'disabled' | 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error';
+  current: string | null;
+  /** newer version being downloaded / ready to install */
+  version: string | null;
+  percent: number | null;
+  error: string | null;
+  /** a beta version the owner has not released to everyone yet */
+  held: string | null;
+  /** Windows asks for administrator approval on the PC screen while installing */
+  needsApproval: boolean;
+  /** the PC refuses everything else until it is updated */
+  required: boolean;
 }
 
 /* ------------------------------------------------------------------ */

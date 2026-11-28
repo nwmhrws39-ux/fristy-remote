@@ -310,6 +310,22 @@ export const METHODS = {
     params: z.object({ text: z.string().min(1).max(300), speak: z.boolean() }).strict()
   },
 
+  /* live screen stream: the PC pushes frames, the phone acknowledges them (flow control) */
+  'screen.streamStart': {
+    permission: 'screen',
+    params: z
+      .object({
+        displayId: id,
+        fps: z.number().int().min(5).max(30),
+        maxWidth: z.number().int().min(320).max(3840),
+        quality: z.number().int().min(30).max(95),
+        auto: z.boolean()
+      })
+      .strict()
+  },
+  'screen.streamStop': { permission: 'screen', params: empty },
+  'screen.streamAck': { permission: 'screen', params: z.object({ seq: z.number().int().nonnegative() }).strict() },
+
   /* PC app updates, controlled from the phone */
   'app.update': { permission: 'monitor', params: empty },
   'app.updateCheck': { permission: 'monitor', params: empty },
@@ -372,6 +388,9 @@ export interface MethodResults {
   'clipboard.set': { ok: true };
   'files.open': { ok: true };
   'system.message': { ok: true; spoken: boolean; speakError: string | null };
+  'screen.streamStart': { ok: true; fps: number };
+  'screen.streamStop': { ok: true };
+  'screen.streamAck': null;
   'app.update': PcUpdateState;
   'app.updateCheck': PcUpdateState;
   'app.updateInstall': { ok: true; needsApproval: boolean };
@@ -458,7 +477,11 @@ export interface ServerEvents {
   };
   powerSchedule: { action: 'shutdown' | 'restart'; at: number } | null;
   revoked: { reason: string };
+  /** pushed by an active screen stream; acknowledge with screen.streamAck */
+  screenFrame: ScreenFrame & { seq: number; level: StreamLevel };
 }
+
+export type StreamLevel = 'low' | 'medium' | 'high' | 'max';
 export type EventName = keyof ServerEvents;
 
 export const EventSchema = z.object({

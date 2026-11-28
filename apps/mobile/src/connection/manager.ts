@@ -299,8 +299,21 @@ export class ConnectionManager {
     this.pingTimer = setInterval(ping, 5000);
   }
 
+  private frameListeners = new Set<(f: ServerEvents['screenFrame']) => void>();
+
+  /** Frames pushed by an active screen stream. */
+  onScreenFrame(cb: (f: ServerEvents['screenFrame']) => void) {
+    this.frameListeners.add(cb);
+    return () => {
+      this.frameListeners.delete(cb);
+    };
+  }
+
   private onEvent(event: keyof ServerEvents, data: unknown) {
     switch (event) {
+      case 'screenFrame':
+        for (const l of this.frameListeners) l(data as ServerEvents['screenFrame']);
+        break;
       case 'stats':
         this.set({ stats: [...this.state.stats.slice(-(STATS_HISTORY - 1)), data as SystemStats] });
         break;

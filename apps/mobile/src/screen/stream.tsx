@@ -38,10 +38,11 @@ export function useDisplays(enabled: boolean) {
 }
 
 /**
- * Pulls frames with two requests in flight, so the next frame is already on its
- * way while the current one is shown (hides the network round trip). In
- * "auto" quality the resolution/quality climbs while frames arrive quickly and
- * drops when the connection gets slow.
+ * Live view of the PC screen at up to 30 fps. Newer PCs push frames
+ * (screen.streamStart) and the phone acknowledges each one, so frames never
+ * wait for a network round trip and no lag builds up; in "auto" the PC adapts
+ * resolution/quality to keep the frame rate smooth. Older PCs fall back to
+ * pulling frames with two requests in flight.
  */
 export function useScreenStream(enabled: boolean, displayId: string | null, quality: Quality) {
   const { status } = useConnection();
@@ -49,14 +50,40 @@ export function useScreenStream(enabled: boolean, displayId: string | null, qual
   const [fps, setFps] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState<Exclude<Quality, 'auto'>>('high');
+  const [streaming, setStreaming] = useState(false);
   useEffect(() => {
     if (!enabled || !displayId || status !== 'online') return;
     let alive = true;
     let latest = 0;
-    let step = LADDER.indexOf('high');
+    let lastFrameAt = Date.now();
     const times: number[] = [];
+    const show = (f: ScreenFrame) => {
+      if (f.ts <= latest) return;
+      latest = f.ts;
+      lastFrameAt = Date.now();
+      setFrame(f);
+      setError(null);
+      const now = Date.now();
+      times.push(now);
+      while (times.length && now - times[0]! > 2000) times.shift();
+      setFps(times.length / 2);
+    };
+
+    /* ---- push mode ---- */
+    const preset = quality === 'auto' ? { maxWidth: 1600, quality: 74 } : QUALITY[quality];
+    const start = () => connection.call('screen.streamStart', { displayId, fps: 30, maxWidth: preset.maxWidth, quality: preset.quality, auto: quality === 'auto' });
+    const off = connection.onScreenFrame((f) => {
+      if (!alive) return;
+      connection.notify('screen.streamAck', { seq: f.seq });
+      if (f.level) setLevel(f.level);
+      show(f);
+    });
+    let watchdog: ReturnType<typeof setInterval> | null = null;
+
+    /* ---- pull mode (older PCs) ---- */
+    let step = LADDER.indexOf('high');
     const durations: number[] = [];
-    const preset = () => (quality === 'auto' ? QUALITY[LADDER[step]!] : QUALITY[quality]);
+    const pullPreset = () => (quality === 'auto' ? QUALITY[LADDER[step]!] : QUALITY[quality]);
     const adapt = (ms: number) => {
       if (quality !== 'auto') return;
       durations.push(ms);
@@ -72,18 +99,10 @@ export function useScreenStream(enabled: boolean, displayId: string | null, qual
       while (alive) {
         const started = Date.now();
         try {
-          const f = await connection.call('screen.frame', { displayId, ...preset() }, 20_000);
+          const f = await connection.call('screen.frame', { displayId, ...pullPreset() }, 20_000);
           if (!alive) break;
           adapt(Date.now() - started);
-          if (f.ts > latest) {
-            latest = f.ts;
-            setFrame(f);
-            setError(null);
-            const now = Date.now();
-            times.push(now);
-            while (times.length && now - times[0]! > 3000) times.shift();
-            setFps(times.length / 3);
-          }
+          show(f);
         } catch (e) {
           if (!alive) break;
           setError((e as Error).message);
@@ -91,18 +110,44 @@ export function useScreenStream(enabled: boolean, displayId: string | null, qual
         }
       }
     };
-    void worker();
-    const second = setTimeout(() => void worker(), 120);
+    let second: ReturnType<typeof setTimeout> | null = null;
+
+    void start().then(
+      () => {
+        if (!alive) return;
+        setStreaming(true);
+        // restart the stream if it went quiet (e.g. the PC restarted it after a hiccup)
+        watchdog = setInterval(() => {
+          if (alive && Date.now() - lastFrameAt > 4000) {
+            lastFrameAt = Date.now();
+            void start().catch((e: Error) => setError(e.message));
+          }
+        }, 2000);
+      },
+      (e: Error) => {
+        if (!alive) return;
+        if (/unknown method/i.test(e.message)) {
+          setStreaming(false);
+          void worker();
+          second = setTimeout(() => void worker(), 120);
+        } else setError(e.message);
+      }
+    );
+
     return () => {
       alive = false;
-      clearTimeout(second);
+      off();
+      if (watchdog) clearInterval(watchdog);
+      if (second) clearTimeout(second);
+      connection.notify('screen.streamStop', {});
     };
   }, [enabled, displayId, quality, status]);
-  return { frame, fps, error, level: quality === 'auto' ? level : quality };
+  return { frame, fps, error, level: quality === 'auto' ? level : quality, streaming };
 }
 
 /** Fast cursor-only updates (no image), so the pointer moves smoothly between frames. */
 export function useCursor(enabled: boolean, displayId: string | null) {
+  // (callers pass enabled=false while a stream is active – every streamed frame carries the cursor)
   const { status } = useConnection();
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -125,6 +170,41 @@ export function useCursor(enabled: boolean, displayId: string | null) {
     };
   }, [enabled, displayId, status]);
   return cursor;
+}
+
+/**
+ * Two stacked images: a new frame decodes in the hidden one and only then
+ * replaces the visible one – no blank flashes between frames.
+ */
+function BufferedImage({ uri }: { uri: string }) {
+  const [slots, setSlots] = useState<{ a: string; b: string | null; front: 'a' | 'b' }>({ a: uri, b: null, front: 'a' });
+  useEffect(() => {
+    setSlots((s) => (s.front === 'a' ? { ...s, b: uri } : { ...s, a: uri }));
+  }, [uri]);
+  const style = { position: 'absolute' as const, top: 0, left: 0, width: '100%' as const, height: '100%' as const };
+  const layer = (name: 'a' | 'b') => {
+    const src = slots[name];
+    if (!src) return null;
+    const front = slots.front === name;
+    return (
+      <Image
+        key={name}
+        source={{ uri: src }}
+        style={[style, { opacity: front ? 1 : 0, zIndex: front ? 1 : 0 }]}
+        resizeMode="stretch"
+        fadeDuration={0}
+        onLoad={() => {
+          if (!front) setSlots((s) => (s[name] === src ? { ...s, front: name } : s));
+        }}
+      />
+    );
+  };
+  return (
+    <>
+      {layer('a')}
+      {layer('b')}
+    </>
+  );
 }
 
 function CursorArrow({ size = 22 }: { size?: number }) {
@@ -175,7 +255,7 @@ export function FrameView({
       style={{ width: width ?? '100%', aspectRatio: aspect, backgroundColor: '#000' }}
     >
       {frame ? (
-        <Image source={{ uri: `data:image/jpeg;base64,${frame.data}` }} style={{ width: '100%', height: '100%' }} resizeMode="stretch" fadeDuration={0} />
+        <BufferedImage uri={`data:image/jpeg;base64,${frame.data}`} />
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator color={c.accent} />

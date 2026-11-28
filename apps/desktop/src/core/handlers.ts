@@ -4,6 +4,7 @@ import type { Platform, ProcessInfo } from './platform/types';
 import { PlatformError } from './platform/types';
 import type { HandlerContext } from './server';
 import type { DesktopBridge } from './bridge';
+import { ScreenStream } from './services/screen-stream';
 import type { AppService } from './services/apps';
 import type { FileService } from './services/files';
 import type { GameService } from './services/games';
@@ -56,6 +57,9 @@ export function createHandlers(d: HandlerDeps): Handlers {
     return disp;
   };
 
+  /** active screen streams, one per connection */
+  const streams = new Map<string, ScreenStream>();
+
   const updateState = (): PcUpdateState =>
     d.desktop?.update?.state() ?? { status: 'disabled', current: null, version: null, percent: null, error: null, held: null, needsApproval: false, required: false };
 
@@ -70,7 +74,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     }
   };
 
-  const methods: Omit<MethodHandlers, 'screen.displays' | 'screen.frame' | 'screen.cursor' | 'input.moveTo' | 'clipboard.get' | 'clipboard.set' | 'files.open' | 'system.message' | 'app.update' | 'app.updateCheck' | 'app.updateInstall'> = {
+  const methods: Omit<MethodHandlers, 'screen.displays' | 'screen.frame' | 'screen.cursor' | 'input.moveTo' | 'clipboard.get' | 'clipboard.set' | 'files.open' | 'system.message' | 'app.update' | 'app.updateCheck' | 'app.updateInstall' | 'screen.streamStart' | 'screen.streamStop' | 'screen.streamAck'> = {
     'session.ping': async (_c, p) => ({ t: p.t, serverTime: Date.now() }),
     'session.subscribeStats': async (c, p) => {
       c.setStatsSubscription(p.enabled);
@@ -219,6 +223,34 @@ export function createHandlers(d: HandlerDeps): Handlers {
         if (c.transport === 'relay' && frame.data.length > 900_000) frame = await bridge().grab(p.displayId, Math.min(p.maxWidth, 1600), Math.min(p.quality, 60));
         return { ...frame, ts: Date.now() };
       },
+      'screen.streamStart': async (c, p) => {
+        display(p.displayId);
+        const opts = { displayId: p.displayId, fps: p.fps, maxWidth: p.maxWidth, quality: p.quality, auto: p.auto };
+        const existing = streams.get(c.sessionId);
+        if (existing && !existing.stopped) {
+          existing.update(opts);
+          return { ok: true, fps: p.fps };
+        }
+        const stream = new ScreenStream(opts, {
+          grab: (id, w, q) => bridge().grab(id, w, q),
+          push: (frame) => c.push('screenFrame', frame),
+          allowed: () => c.stillAllowed('screen'),
+          activity: () => c.screenActivity(),
+          maxBytes: c.transport === 'relay' ? 900_000 : 8_000_000
+        });
+        streams.set(c.sessionId, stream);
+        stream.start();
+        return { ok: true, fps: p.fps };
+      },
+      'screen.streamStop': async (c) => {
+        streams.get(c.sessionId)?.stop();
+        streams.delete(c.sessionId);
+        return { ok: true };
+      },
+      'screen.streamAck': async (c, p) => {
+        streams.get(c.sessionId)?.ack(p.seq);
+        return null;
+      },
       'screen.cursor': async (_c, p) => {
         display(p.displayId);
         return bridge().cursor(p.displayId);
@@ -274,6 +306,10 @@ export function createHandlers(d: HandlerDeps): Handlers {
         return { ok: true, needsApproval: st.needsApproval };
       }
     } as MethodHandlers,
-    onDisconnect: (deviceId) => d.files.cancelDevice(deviceId)
+    onDisconnect: (deviceId) => {
+      // streams stop by themselves once their session is gone (push() returns false); clean up the map
+      for (const [id, st] of streams) if (st.stopped) streams.delete(id);
+      return d.files.cancelDevice(deviceId);
+    }
   };
 }

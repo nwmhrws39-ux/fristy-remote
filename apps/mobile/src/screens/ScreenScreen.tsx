@@ -25,8 +25,8 @@ export function ScreenScreen() {
   const [note, setNote] = useState<string | null>(null);
   const keyboard = useRef<ComponentRef<typeof TextInput>>(null);
   const { displays, displayId, setDisplayId, error: dispError } = useDisplays(can);
-  const { frame, fps, error, level } = useScreenStream(can, displayId, quality);
-  const cursor = useCursor(can, displayId);
+  const { frame, fps, error, level, streaming } = useScreenStream(can, displayId, quality);
+  const cursor = useCursor(can && !streaming, displayId);
 
   const click = useCallback(
     (x: number, y: number, button: 'left' | 'right') => {

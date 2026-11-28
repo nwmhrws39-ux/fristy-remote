@@ -108,13 +108,15 @@ try {
   if (shots) await win.screenshot({ path: path.join(shots, 'e2e-pairing.png') });
   const phone = generateKeyPair();
   let sas = null;
+  const streamed = [];
   const client = new RemoteClient({
     url,
     socketFactory,
     identity: phone,
     serverPublicKey: decodeBase64(qr.pk),
     open: { pairingId: qr.pid, secret: qr.secret, deviceName: 'E2E Phone', platform: 'android' },
-    onPairPending: (s) => (sas = s)
+    onPairPending: (s) => (sas = s),
+    onEvent: (e, d) => e === 'screenFrame' && streamed.push(d)
   });
   const connecting = client.connect();
   await win.waitForSelector('text=Pairing request', { timeout: 10_000 });
@@ -155,6 +157,32 @@ try {
   step(`frame time after warm-up: ${avg} ms (≈${Math.round(1000 / Math.max(avg, 1))} fps possible on a fast link)`);
   const windowUrls = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()));
   step(`capture engine: ${windowUrls.some((u) => u.includes('capture.html')) ? 'live video stream' : 'screenshot fallback'}`);
+
+  // Live stream: the PC pushes frames, the phone acknowledges them (30 fps target).
+  {
+    const displayId = (await client.call('screen.displays', {}))[0].id;
+    const ackAll = setInterval(() => {
+      for (const f of streamed.splice(0)) {
+        streamedTotal.push(f);
+        client.notify('screen.streamAck', { seq: f.seq });
+      }
+    }, 5);
+    const streamedTotal = [];
+    await client.call('screen.streamStart', { displayId, fps: 30, maxWidth: 1280, quality: 66, auto: false });
+    // animate the screen so frames really change
+    const anim = setInterval(() => void win.evaluate(() => (document.body.style.background = `hsl(${Math.random() * 360} 50% 20%)`)).catch(() => undefined), 20);
+    await new Promise((r) => setTimeout(r, 500));
+    const before = streamedTotal.length;
+    await new Promise((r) => setTimeout(r, 3000));
+    const fps = (streamedTotal.length - before) / 3;
+    await client.call('screen.streamStop', {});
+    clearInterval(anim);
+    clearInterval(ackAll);
+    await win.evaluate(() => (document.body.style.background = ''));
+    assert.ok(fps >= 20, `stream too slow: ${fps.toFixed(1)} fps`);
+    assert.ok(streamedTotal.every((f, i) => i === 0 || f.seq > streamedTotal[i - 1].seq), 'frames arrive in order');
+    step(`live stream (push): ${fps.toFixed(1)} fps at ${streamedTotal.at(-1).w}×${streamedTotal.at(-1).h}`);
+  }
   const cur = await client.call('screen.cursor', { displayId: displays[0].id });
   assert.ok(cur === null || (cur.x >= 0 && cur.x <= 1), 'cursor position is normalized');
   await client.call('clipboard.set', { text: 'hello from the phone' });

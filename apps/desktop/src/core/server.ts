@@ -374,7 +374,7 @@ export class ControlServer extends EventEmitter<ServerEventsMap> {
     const updateOnly = this.deps.updateOnly?.();
     if (updateOnly && !UPDATE_ONLY_METHODS.has(method)) return fail('forbidden', updateOnly);
     const def = METHODS[method];
-    if (!s.limiter.take(s.device.id, method.startsWith('input.') || method === 'screen.cursor' ? 1 : method === 'screen.frame' ? 20 : 5)) return fail('rate_limited', 'slow down');
+    if (!s.limiter.take(s.device.id, method.startsWith('input.') || method === 'screen.cursor' || method === 'screen.streamAck' ? 1 : method === 'screen.frame' ? 20 : 5)) return fail('rate_limited', 'slow down');
 
     if (!hasPermission(s.device.permissions, def.permission)) {
       this.deps.store.log('security', 'permission', `Denied ${method} (missing "${def.permission}")`, s.device.id, s.transport.remote);
@@ -424,7 +424,25 @@ export class ControlServer extends EventEmitter<ServerEventsMap> {
       permissions: s.device.permissions,
       setStatsSubscription: (on) => {
         s.statsSubscribed = on;
-      }
+      },
+      sessionId: s.id,
+      push: (event, data) => {
+        if (!this.sessions.has(s.id)) return false;
+        try {
+          this.sendEvent(s, event, data);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      stillAllowed: (permission) => {
+        if (!this.sessions.has(s.id) || !hasPermission(s.device.permissions, permission)) return false;
+        const st = this.deps.settings.get();
+        if (permission === 'screen' && !st.screenEnabled) return false;
+        if (this.deps.updateOnly?.()) return false;
+        return true;
+      },
+      screenActivity: () => this.emit('screen-activity', { deviceName: s.device.name })
     };
   }
 
@@ -563,6 +581,14 @@ export interface HandlerContext {
   deviceName: string;
   permissions: readonly Permission[];
   setStatsSubscription(on: boolean): void;
+  /** unique per connection (a device can reconnect) */
+  sessionId: string;
+  /** pushes an event to this phone; false once the session is gone */
+  push<E extends EventName>(event: E, data: ServerEvents[E]): boolean;
+  /** re-checks a permission (and the PC's global switches) for long-running work such as a stream */
+  stillAllowed(permission: Permission): boolean;
+  /** keeps the visible "screen is being viewed" indicator alive */
+  screenActivity(): void;
 }
 
 export type { MethodName };

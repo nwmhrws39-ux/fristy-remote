@@ -54,6 +54,7 @@ When you use a feature, the data travels **end-to-end encrypted** (X25519 key ex
 |---|---|---|---|
 | Cloudflare, Inc. | Hosts the owner service (Workers, D1, Durable Objects) | Owner-service data above; processes IP addresses transiently to deliver requests | Global network, incl. USA |
 | GitHub, Inc. (Microsoft) | Hosts app downloads and update information | Your IP address and user agent when the app checks for updates | USA |
+| Valve (Steam store search) – only while *Find missing game pictures online* is on (default on, Privacy & Security) | Finds a cover picture for detected games that have none | The **game name** only, plus your IP address and user agent as for any web request | USA |
 | ntfy.sh (only if the operator enables new-user notifications) | Sends a push notification to the operator | "New user joined", device type and country – **no names, no IDs** | EU/USA (provider) |
 | Tailscale (only if **you** install it) | Private network between your devices | Governed by Tailscale's own privacy policy | – |
 | Apple / Sideloadly (iPhone installation) | App installation outside the App Store | Governed by their own terms | – |
@@ -118,7 +119,7 @@ FRISTY Remote כוללת אפליקציה למחשב Windows, אפליקציה �
 מצלמה – סריקת קוד QR בלבד; רשת מקומית – חיבור למחשב; תמונות – בחירה ושמירה של מדיה; התראות – הודעות מהמחשב. סירוב משבית רק את התכונה הרלוונטית.
 
 ## 6. ספקי שירות והעברה לחו״ל
-Cloudflare (אחסון שירות הבעלים, כולל ארה״ב), GitHub (הורדות ובדיקת עדכונים – רואה את כתובת ה-IP שלך), ntfy.sh (רק אם המפעיל הפעיל התראות – "משתמש חדש", סוג מכשיר ומדינה, ללא שמות), Tailscale (רק אם אתה התקנת), Apple/Sideloadly (התקנה). מנגנון ההעברה לחו״ל: [ייקבע על ידי עורך דין].
+Cloudflare (אחסון שירות הבעלים, כולל ארה״ב), GitHub (הורדות ובדיקת עדכונים – רואה את כתובת ה-IP שלך), Valve/Steam (רק כשהאפשרות "חיפוש תמונות חסרות למשחקים" פעילה – נשלח רק שם המשחק כדי למצוא תמונה), ntfy.sh (רק אם המפעיל הפעיל התראות – "משתמש חדש", סוג מכשיר ומדינה, ללא שמות), Tailscale (רק אם אתה התקנת), Apple/Sideloadly (התקנה). מנגנון ההעברה לחו״ל: [ייקבע על ידי עורך דין].
 
 ## 7. תקופות שמירה
 ימי שימוש – 180 יום; התקנות לא פעילות נמחקות אחרי 365 יום; כתובות מגובבות – עד יומיים; יומן מנהל – 365 יום; יומנים מקומיים במחשב – עד שתמחק אותם. פירוט ב-DATA_RETENTION_POLICY.md.

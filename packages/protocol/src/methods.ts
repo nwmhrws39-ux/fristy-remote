@@ -60,7 +60,7 @@ export interface SystemInfo {
   wol: { supported: boolean; mac: string | null; broadcast: string | null; note: string };
 }
 
-export const GAME_SOURCES = ['steam', 'epic', 'rockstar', 'ea', 'ubisoft', 'xbox', 'battlenet', 'fristy', 'manual'] as const;
+export const GAME_SOURCES = ['steam', 'epic', 'rockstar', 'ea', 'ubisoft', 'xbox', 'battlenet', 'gog', 'riot', 'fristy', 'manual'] as const;
 export type GameSource = (typeof GAME_SOURCES)[number];
 
 export interface GameEntry {

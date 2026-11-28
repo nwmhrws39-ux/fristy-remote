@@ -19,11 +19,15 @@ export interface ProcessInfo {
 export interface ScannedGame {
   id: string;
   name: string;
-  source: 'steam' | 'epic' | 'ubisoft' | 'ea' | 'rockstar' | 'xbox' | 'battlenet';
+  source: 'steam' | 'epic' | 'ubisoft' | 'ea' | 'rockstar' | 'xbox' | 'battlenet' | 'gog' | 'riot';
   launchKind: 'uri' | 'exe' | 'aumid';
   launchTarget: string;
+  /** exe launches only; validated per source by the game service */
+  launchArgs?: string[];
   installDir: string | null;
   artworkUrl: string | null;
+  /** local image file shipped with the game (e.g. Xbox store logo) – turned into a data URL */
+  artworkFile?: string | null;
 }
 
 export type PowerAction = 'shutdown' | 'restart' | 'sleep' | 'hibernate' | 'lock' | 'monitorOff' | 'monitorOn';

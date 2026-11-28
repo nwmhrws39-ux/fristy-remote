@@ -76,6 +76,7 @@ export function Privacy({ state }: { state: CoreState }) {
             <Toggle checked={s.relayEnabled} onChange={(v) => set({ relayEnabled: v })} label={t('legal.optRelay')} />
             <Toggle checked={s.screenEnabled} onChange={(v) => set({ screenEnabled: v })} label={t('legal.optScreen')} />
             <Toggle checked={s.inputEnabled} onChange={(v) => set({ inputEnabled: v })} label={t('legal.optInput')} />
+            <Toggle checked={s.gameArtworkLookup} onChange={(v) => set({ gameArtworkLookup: v })} label={t('games.artworkLookup')} description={t('games.artworkLookupHint')} />
           </div>
         </Card>
 

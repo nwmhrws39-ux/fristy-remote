@@ -225,6 +225,7 @@ export class FristyCore extends EventEmitter<CoreEvents> {
     this.retentionTimer = setInterval(() => this.applyRetention(), 24 * 60 * 60_000);
     this.retentionTimer.unref();
     await this.applySettings(this.settings.get(), ['remoteEnabled', 'relayEnabled']);
+    void this.games.lookupArtwork();
     this.statsTimer = setInterval(() => void this.statsTick(), STATS_INTERVAL_MS);
     this.statsTimer.unref();
   }
@@ -244,6 +245,8 @@ export class FristyCore extends EventEmitter<CoreEvents> {
   }
 
   private async applySettings(s: Settings, changed: (keyof Settings)[]) {
+    this.games.artworkFetch = s.gameArtworkLookup ? (this.opts.fetchImpl ?? fetch) : null;
+    if (changed.includes('gameArtworkLookup') && s.gameArtworkLookup) void this.games.lookupArtwork();
     if (changed.includes('screenEnabled')) {
       this.store.log('security', 'screen', `Screen viewing ${s.screenEnabled ? 'enabled' : 'disabled'} by owner`);
     }

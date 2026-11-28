@@ -11,6 +11,21 @@ import { ConfirmDialog, ErrorText, Input, Muted, NotAllowed, Pill, Title } from 
 
 type Filter = 'all' | 'favorites' | 'recent';
 
+/** Colour and initials for games without a picture (the image covers it when it loads). */
+function placeholderColor(name: string): string {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h}, 65%, 38%)`;
+}
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0])
+    .join('')
+    .toUpperCase();
+
 export function GamesScreen() {
   const { c, t, row } = useApp();
   const conn = useConnection();
@@ -64,12 +79,9 @@ export function GamesScreen() {
       }
       renderItem={({ item: g }) => (
         <View style={{ flex: 1, maxWidth: '50%', backgroundColor: c.card, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: g.running ? c.success : c.cardBorder }}>
-          <View style={{ aspectRatio: 460 / 215, backgroundColor: c.accentSoft, justifyContent: 'center', alignItems: 'center' }}>
-            {g.artworkUrl ? (
-              <Image source={{ uri: g.artworkUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-            ) : (
-              <Text style={{ color: c.accent, fontWeight: '900', fontSize: 26 }}>{g.name.slice(0, 2).toUpperCase()}</Text>
-            )}
+          <View style={{ aspectRatio: 460 / 215, backgroundColor: placeholderColor(g.name), justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ color: '#ffffffd9', fontWeight: '900', fontSize: 26, position: 'absolute' }}>{initials(g.name)}</Text>
+            {g.artworkUrl ? <Image source={{ uri: g.artworkUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
             <Pressable onPress={() => void toggleFav(g)} hitSlop={10} style={{ position: 'absolute', top: 6, right: 6, backgroundColor: '#0008', borderRadius: 99, padding: 6 }}>
               <Heart size={16} color={g.favorite ? '#FF5BB8' : '#fff'} fill={g.favorite ? '#FF5BB8' : 'transparent'} />
             </Pressable>

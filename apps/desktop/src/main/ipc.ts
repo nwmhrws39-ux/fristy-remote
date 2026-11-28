@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent } from 'electron';
 import QRCode from 'qrcode';
 import { LEGAL_DOCS, legalUrl, randomId } from '@fristy/shared';
 import type { FristyCore } from '../core';
@@ -76,6 +76,20 @@ export function registerIpc(core: FristyCore, secrets: SecretStore, isTrustedUrl
     },
     'games.hide': (p: { id: string; hidden: boolean }) => core.store.setGameHidden(p.id, p.hidden),
     'games.remove': (p: { id: string }) => core.store.removeGame(p.id),
+    'games.artworkDialog': async (p: { id: string }, win) => {
+      const opts = { title: 'Choose a picture for this game', properties: ['openFile' as const], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] };
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (r.canceled || !r.filePaths[0]) return null;
+      const img = nativeImage.createFromPath(r.filePaths[0]);
+      if (img.isEmpty()) throw new Error('This file is not a supported image');
+      // banner size used by the game grids (460×215), small JPEG so phones load it quickly
+      const { width, height } = img.getSize();
+      const scale = Math.min(1, 460 / width, 300 / height);
+      const out = img.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' });
+      return core.games.setArtwork(p.id, `data:image/jpeg;base64,${out.toJPEG(80).toString('base64')}`);
+    },
+    'games.artworkClear': (p: { id: string }) => core.games.setArtwork(p.id, null),
+    'games.lookupArtwork': () => core.games.lookupArtwork(),
     'urls.list': () => core.store.listUrls(),
     'urls.add': (p: { label: string; url: string }) => {
       const u = new URL(p.url);

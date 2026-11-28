@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, Gamepad2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Gamepad2, ImageOff, ImagePlus, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { formatDuration } from '@fristy/shared/src/format';
 import { invoke } from '../lib/api';
 import { useI18n } from '../lib/i18n';
@@ -25,11 +25,31 @@ const SOURCE_LABEL: Record<string, string> = {
   ubisoft: 'Ubisoft Connect',
   rockstar: 'Rockstar',
   battlenet: 'Battle.net',
+  gog: 'GOG',
+  riot: 'Riot',
   ea: 'EA app',
   xbox: 'Xbox',
   fristy: 'FRISTY Launcher',
   manual: 'Manual'
 };
+
+/** Colourful tile with the game's initials when there is no picture. */
+export function GamePlaceholder({ name }: { name: string }) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0])
+    .join('')
+    .toUpperCase();
+  return (
+    <div className="flex size-full items-center justify-center" style={{ background: `linear-gradient(135deg, hsl(${h} 70% 45%), hsl(${(h + 60) % 360} 70% 22%))` }}>
+      <span className="text-3xl font-black tracking-wide text-white/85 drop-shadow">{initials}</span>
+    </div>
+  );
+}
 
 export function Games() {
   const { t } = useI18n();
@@ -37,6 +57,8 @@ export function Games() {
   const act = useAction();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [broken, setBroken] = useState<Set<string>>(new Set());
   const list = useMemo(() => (games.data ?? []).filter((g) => g.name.toLowerCase().includes(q.toLowerCase())), [games.data, q]);
 
   return (
@@ -44,18 +66,32 @@ export function Games() {
       <header className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">{t('nav.games')}</h1>
-          <p className="mt-1 text-sm text-muted">Detected from Steam, Epic Games, Ubisoft Connect, Rockstar and Battle.net. Games launch through their official launcher, so DRM and sign-in keep working.</p>
+          <p className="mt-1 text-sm text-muted">{t('games.hint')}</p>
         </div>
         <div className="flex shrink-0 gap-2">
+          <Button
+            variant="ghost"
+            icon={<Sparkles className="size-4" />}
+            onClick={() =>
+              void act.run(() => invoke<number>('games.lookupArtwork')).then((n) => {
+                setNote(t('games.foundImages', { n: n ?? 0 }));
+                void games.reload();
+              })
+            }
+          >
+            {t('games.findImages')}
+          </Button>
           <Button variant="ghost" icon={<RefreshCw className="size-4" />} busy={act.busy} onClick={() => void act.run(() => invoke('games.rescan')).then(games.reload)}>
-            Rescan
+            {t('games.rescan')}
           </Button>
           <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-            Add game
+            {t('games.addGame')}
           </Button>
         </div>
       </header>
       <ErrorNote>{act.error || games.error}</ErrorNote>
+      {note && <div className="rounded-2xl border border-ok/40 bg-ok/10 p-3 text-sm text-ok">{note}</div>}
+      {games.data && <div className="text-sm text-muted">{t('games.count', { n: games.data.length })}</div>}
       <div className="relative">
         <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <input className={`${inputClass} ps-9`} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -68,14 +104,14 @@ export function Games() {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         {list.map((g) => (
           <div key={g.id} className={`overflow-hidden rounded-3xl border border-line bg-card fade-in ${g.hidden ? 'opacity-40' : ''}`}>
-            <div className="relative aspect-[460/215] bg-gradient-to-br from-accent/40 to-bg">
-              {g.artworkUrl ? (
-                <img src={g.artworkUrl} alt="" className="size-full object-cover" onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')} />
+            <div className="relative aspect-[460/215] bg-bg">
+              {g.artworkUrl && !broken.has(g.id) ? (
+                <img src={g.artworkUrl} alt="" className="size-full object-cover" onError={() => setBroken((b) => new Set(b).add(g.id))} />
               ) : (
-                <div className="flex size-full items-center justify-center text-2xl font-black text-white/60">{g.name.slice(0, 2).toUpperCase()}</div>
+                <GamePlaceholder name={g.name} />
               )}
               <div className="absolute start-2 top-2">
-                <Badge tone="neutral">{SOURCE_LABEL[g.source] ?? g.source}</Badge>
+                <Badge tone="neutral">{g.source === 'manual' ? t('games.src.manual') : (SOURCE_LABEL[g.source] ?? g.source)}</Badge>
               </div>
             </div>
             <div className="p-3">
@@ -86,7 +122,15 @@ export function Games() {
                 {t('games.playtime')}: {formatDuration(g.playtimeSec)}
               </div>
               <div className="mt-2 flex justify-end gap-1">
-                <button className="rounded-xl p-2 text-faint hover:text-fg" title={g.hidden ? 'Show on phone' : 'Hide from phone'} onClick={() => void invoke('games.hide', { id: g.id, hidden: !g.hidden }).then(games.reload)}>
+                <button className="rounded-xl p-2 text-faint hover:text-fg" title={t('games.setImage')} aria-label={t('games.setImage')} onClick={() => void act.run(() => invoke('games.artworkDialog', { id: g.id })).then(() => { setBroken((b) => { const n = new Set(b); n.delete(g.id); return n; }); void games.reload(); })}>
+                  <ImagePlus className="size-4" />
+                </button>
+                {g.artworkUrl && (
+                  <button className="rounded-xl p-2 text-faint hover:text-fg" title={t('games.clearImage')} aria-label={t('games.clearImage')} onClick={() => void invoke('games.artworkClear', { id: g.id }).then(games.reload)}>
+                    <ImageOff className="size-4" />
+                  </button>
+                )}
+                <button className="rounded-xl p-2 text-faint hover:text-fg" title={g.hidden ? t('games.showPhone') : t('games.hidePhone')} onClick={() => void invoke('games.hide', { id: g.id, hidden: !g.hidden }).then(games.reload)}>
                   {g.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
                 <button className="rounded-xl p-2 text-faint hover:text-bad" title={t('common.delete')} onClick={() => void invoke('games.remove', { id: g.id }).then(games.reload)}>

@@ -34,7 +34,10 @@ const MIGRATIONS: string[] = [
    CREATE TABLE transfers (
      id TEXT PRIMARY KEY, device_id TEXT NOT NULL, direction TEXT NOT NULL, name TEXT NOT NULL,
      size INTEGER NOT NULL, transferred INTEGER NOT NULL, status TEXT NOT NULL,
-     started_at INTEGER NOT NULL, finished_at INTEGER);`
+     started_at INTEGER NOT NULL, finished_at INTEGER);`,
+  // v2: launch arguments for games (e.g. Riot Client products) and artwork lookup state
+  `ALTER TABLE games ADD COLUMN launch_args TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE games ADD COLUMN artwork_checked INTEGER NOT NULL DEFAULT 0;`
 ];
 
 export interface DeviceRow {
@@ -58,6 +61,15 @@ export interface AppRow {
   favorite: boolean;
 }
 
+function parseArgsJson(v: unknown): string[] {
+  try {
+    const a = JSON.parse(String(v ?? '[]'));
+    return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string').slice(0, 16) : [];
+  } catch {
+    return [];
+  }
+}
+
 export type LaunchKind = 'uri' | 'exe' | 'aumid' | 'fristy';
 
 export interface GameRow {
@@ -66,8 +78,12 @@ export interface GameRow {
   source: string;
   launchKind: LaunchKind;
   launchTarget: string;
+  /** extra arguments for exe launches (validated per source) */
+  launchArgs: string[];
   installDir: string | null;
   artworkUrl: string | null;
+  /** an artwork lookup was already attempted */
+  artworkChecked: boolean;
   manual: boolean;
   favorite: boolean;
   hidden: boolean;
@@ -357,8 +373,10 @@ export class Store {
       source: String(r.source),
       launchKind: String(r.launch_kind) as LaunchKind,
       launchTarget: String(r.launch_target),
+      launchArgs: parseArgsJson(r.launch_args),
       installDir: r.install_dir === null ? null : String(r.install_dir),
       artworkUrl: r.artwork_url === null ? null : String(r.artwork_url),
+      artworkChecked: Number(r.artwork_checked) === 1,
       manual: Number(r.manual) === 1,
       favorite: Number(r.favorite) === 1,
       hidden: Number(r.hidden) === 1,
@@ -379,15 +397,20 @@ export class Store {
   }
 
   /** Inserts or refreshes a scanned/manual game, preserving user data (favorite, playtime). */
-  upsertGame(g: Omit<GameRow, 'favorite' | 'hidden' | 'lastPlayed' | 'playtimeSec'>): void {
+  upsertGame(g: Omit<GameRow, 'favorite' | 'hidden' | 'lastPlayed' | 'playtimeSec' | 'launchArgs' | 'artworkChecked'> & { launchArgs?: string[] }): void {
     this.run(
-      `INSERT INTO games (id, name, source, launch_kind, launch_target, install_dir, artwork_url, manual, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO games (id, name, source, launch_kind, launch_target, launch_args, install_dir, artwork_url, manual, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, launch_kind = excluded.launch_kind,
-       launch_target = excluded.launch_target, install_dir = excluded.install_dir,
-       artwork_url = COALESCE(excluded.artwork_url, games.artwork_url), updated_at = excluded.updated_at`,
-      [g.id, g.name, g.source, g.launchKind, g.launchTarget, g.installDir, g.artworkUrl, g.manual ? 1 : 0, Date.now()]
+       launch_target = excluded.launch_target, launch_args = excluded.launch_args, install_dir = excluded.install_dir,
+       artwork_url = COALESCE(games.artwork_url, excluded.artwork_url), updated_at = excluded.updated_at`,
+      [g.id, g.name, g.source, g.launchKind, g.launchTarget, JSON.stringify(g.launchArgs ?? []), g.installDir, g.artworkUrl, g.manual ? 1 : 0, Date.now()]
     );
+  }
+
+  /** Sets (or clears) a game's picture; `checked` records that an automatic lookup ran. */
+  setGameArtwork(id: string, url: string | null, checked = true): void {
+    this.run('UPDATE games SET artwork_url = ?, artwork_checked = ? WHERE id = ?', [url, checked ? 1 : 0, id]);
   }
 
   setGameFavorite(id: string, favorite: boolean): void {

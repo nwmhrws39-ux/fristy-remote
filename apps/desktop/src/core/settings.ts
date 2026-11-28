@@ -25,7 +25,9 @@ export const SettingsSchema = z.object({
   launcherIntegration: z.boolean(),
   launcherApiUrl: z.string().max(256),
   /** privacy: days to keep the security log and transfer history */
-  historyRetentionDays: z.number().int().min(1).max(3650)
+  historyRetentionDays: z.number().int().min(1).max(3650),
+  /** look up missing game pictures in the public Steam store (sends only game names) */
+  gameArtworkLookup: z.boolean()
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -47,7 +49,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alertLowStoragePct: 10,
   launcherIntegration: false,
   launcherApiUrl: 'http://127.0.0.1:47820',
-  historyRetentionDays: 90
+  historyRetentionDays: 90,
+  gameArtworkLookup: true
 };
 
 export class SettingsManager {

@@ -14,3 +14,9 @@ if (exes.length === 0) throw new Error('no Start-menu programs found – scan is
 if (!exes.every((a) => /\.exe$/i.test(a.path))) throw new Error('non-exe target returned');
 if (splitArgs('--a "b c" d').join('|') !== '--a|b c|d') throw new Error('splitArgs broken');
 console.log('app scan OK');
+
+// Games: every scanner must run without throwing on a real Windows machine.
+const { scanAllGames } = await import('../apps/desktop/src/core/platform/windows/games');
+const t0 = Date.now();
+const games = await scanAllGames();
+console.log(`games scan: ${games.length} games in ${Date.now() - t0} ms (${[...new Set(games.map((g) => g.source))].join(', ') || 'none installed on the runner'})`);

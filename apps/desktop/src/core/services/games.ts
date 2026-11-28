@@ -34,6 +34,35 @@ export function isAllowedLaunchUri(uri: string): boolean {
 
 const TICK_MS = 5000;
 
+/** Riot Client is started with a product and patchline – nothing else is ever passed. */
+const RIOT_ARG = /^--launch-(product|patchline)=[a-z_]{1,32}$/;
+
+/** Lower-case, no symbols – used to match a game name with a Steam catalog entry. */
+export function normalizeGameName(n: string): string {
+  return n
+    .toLowerCase()
+    .replace(/[™®©]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+const STEAM_HEADER = (appid: number | string) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`;
+
+/** Image shipped with a game (e.g. Xbox store logo) as a data URL, if small enough. */
+function fileToDataUrl(file: string): string | null {
+  try {
+    const ext = path.extname(file).toLowerCase();
+    const type = ext === '.png' ? 'image/png' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : null;
+    if (!type) return null;
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 300_000) return null;
+    return `data:${type};base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 export class GameService {
   private running = new Map<string, number>(); // gameId -> since
   private timer: NodeJS.Timeout | null = null;
@@ -111,10 +140,12 @@ export class GameService {
         if (!isAllowedLaunchUri(g.launchTarget)) throw new GameError('forbidden', 'launch target is not an official launcher protocol');
         await this.platform.openUri(g.launchTarget);
         break;
-      case 'exe':
+      case 'exe': {
         if (!fs.existsSync(g.launchTarget)) throw new GameError('not_found', 'game executable not found');
-        await this.platform.launchExecutable(g.launchTarget, [], path.dirname(g.launchTarget));
+        const args = g.source === 'riot' && g.launchArgs.length && g.launchArgs.every((a) => RIOT_ARG.test(a)) ? g.launchArgs : [];
+        await this.platform.launchExecutable(g.launchTarget, args, path.dirname(g.launchTarget));
         break;
+      }
       case 'aumid':
         await this.platform.launchAumid(g.launchTarget);
         break;
@@ -148,9 +179,17 @@ export class GameService {
 
   /* ---- owner-side management ---- */
 
+  /** Set by the core: lets missing pictures be looked up in the public Steam catalog (null = off). */
+  artworkFetch: typeof fetch | null = null;
+  private lookingUp = false;
+
   async rescan(): Promise<number> {
     const found = await this.platform.scanGames();
-    for (const g of found) this.store.upsertGame({ ...g, manual: false });
+    for (const g of found) {
+      const { artworkFile, ...rest } = g;
+      this.store.upsertGame({ ...rest, artworkUrl: g.artworkUrl ?? (artworkFile ? fileToDataUrl(artworkFile) : null), manual: false });
+    }
+    void this.lookupArtwork();
     if (this.launcher) {
       try {
         for (const g of await this.launcher.listGames()) {
@@ -170,6 +209,46 @@ export class GameService {
       }
     }
     return found.length;
+  }
+
+  /**
+   * Finds a picture for games that have none by searching the public Steam store
+   * for the exact game name (only the name is sent). Each game is tried once.
+   */
+  async lookupArtwork(limit = 60): Promise<number> {
+    const fetchImpl = this.artworkFetch;
+    if (!fetchImpl || this.lookingUp) return 0;
+    this.lookingUp = true;
+    let found = 0;
+    try {
+      const todo = this.store.listGames(true).filter((g) => !g.artworkUrl && !g.artworkChecked).slice(0, limit);
+      for (const g of todo) {
+        const url = await this.steamArtwork(fetchImpl, g.name).catch(() => undefined);
+        if (url === undefined) continue; // network problem – try again next time
+        this.store.setGameArtwork(g.id, url, true);
+        if (url) found++;
+      }
+    } finally {
+      this.lookingUp = false;
+    }
+    return found;
+  }
+
+  private async steamArtwork(fetchImpl: typeof fetch, name: string): Promise<string | null> {
+    const res = await fetchImpl(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(name)}&l=english&cc=US`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`steam ${res.status}`);
+    const body = (await res.json()) as { items?: { id?: number; name?: string }[] };
+    const want = normalizeGameName(name);
+    const hit = (body.items ?? []).find((i) => typeof i.id === 'number' && normalizeGameName(i.name ?? '') === want);
+    return hit ? STEAM_HEADER(hit.id!) : null;
+  }
+
+  /** Owner picked their own picture (data URL already resized by the app) or cleared it. */
+  setArtwork(gameId: string, dataUrl: string | null) {
+    if (!this.store.getGame(gameId)) throw new GameError('not_found', 'game not found');
+    if (dataUrl !== null && !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new GameError('bad_request', 'invalid image');
+    this.store.setGameArtwork(gameId, dataUrl, true);
+    return { ok: true as const };
   }
 
   addManual(input: { name: string; kind: LaunchKind; target: string; source?: GameSource; artworkUrl?: string | null }): GameRow {

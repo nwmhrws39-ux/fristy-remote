@@ -185,13 +185,122 @@ export async function scanBattleNet(): Promise<ScannedGame[]> {
   return games;
 }
 
-/**
- * EA app and Xbox app titles are not auto-detected in v0.1 (no stable public
- * manifest). They can be added manually: EA games by their executable (which
- * hands off to the EA app for DRM), Xbox/Store games by AppUserModelID.
- */
+/* ---------------- GOG Galaxy ---------------- */
+
+export async function scanGog(): Promise<ScannedGame[]> {
+  const reg = await regQuery('HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games');
+  const games: ScannedGame[] = [];
+  for (const [key, v] of reg) {
+    const id = /\\Games\\(\d+)$/.exec(key)?.[1];
+    const exe = v['exe'] ?? v['EXE'];
+    const name = v['gameName'] ?? v['GAMENAME'];
+    if (!id || !exe || !name || !/\.exe$/i.test(exe) || !(await exists(exe))) continue;
+    games.push({ id: `gog:${id}`, name, source: 'gog', launchKind: 'exe', launchTarget: exe, installDir: v['path'] ?? path.dirname(exe), artworkUrl: null });
+  }
+  return games;
+}
+
+/* ---------------- Uninstall registry (Riot, EA app) ---------------- */
+
+async function uninstallEntries(): Promise<[string, Record<string, string>][]> {
+  const out: [string, Record<string, string>][] = [];
+  for (const root of [
+    'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+  ]) {
+    for (const e of await regQuery(root)) out.push(e);
+  }
+  return out;
+}
+
+/** Riot Client products (VALORANT, League of Legends, …) from their uninstall entries. */
+export function parseRiotUninstall(key: string, v: Record<string, string>): ScannedGame | null {
+  const m = /Riot Game ([a-z_]+)\.([a-z_]+)$/i.exec(key);
+  const exe = /"([^"]+RiotClientServices\.exe)"/i.exec(v['UninstallString'] ?? '')?.[1];
+  if (!m || !exe) return null;
+  const [, product, patchline] = m as unknown as [string, string, string];
+  return {
+    id: `riot:${product.toLowerCase()}`,
+    name: v['DisplayName'] ?? product,
+    source: 'riot',
+    launchKind: 'exe',
+    launchTarget: exe,
+    launchArgs: [`--launch-product=${product.toLowerCase()}`, `--launch-patchline=${patchline.toLowerCase()}`],
+    installDir: v['InstallLocation'] ?? null,
+    artworkUrl: null
+  };
+}
+
+/** Games installed by the EA app: their own executable hands off to the EA app (DRM). */
+export function parseEaUninstall(v: Record<string, string>): ScannedGame | null {
+  if (!/Electronic Arts/i.test(v['Publisher'] ?? '')) return null;
+  const name = v['DisplayName'] ?? '';
+  if (!name || /^(EA app|EA Desktop|Origin)\b/i.test(name)) return null;
+  const exe = (v['DisplayIcon'] ?? '').replace(/^"|"?,-?\d+$|"$/g, '');
+  if (!/\.exe$/i.test(exe) || /unins|cleanup|touchup|installer/i.test(path.win32.basename(exe))) return null;
+  return { id: `ea:${slug(name)}`, name, source: 'ea', launchKind: 'exe', launchTarget: exe, installDir: v['InstallLocation'] ?? path.win32.dirname(exe), artworkUrl: null };
+}
+
+export async function scanRiotAndEa(): Promise<ScannedGame[]> {
+  const games: ScannedGame[] = [];
+  for (const [key, v] of await uninstallEntries()) {
+    const g = parseRiotUninstall(key, v) ?? parseEaUninstall(v);
+    if (g && (await exists(g.launchTarget))) games.push(g);
+  }
+  return games;
+}
+
+/* ---------------- Xbox / Microsoft Store games ---------------- */
+
+/** Packaged games (they ship a MicrosoftGame.config) – launched by AppUserModelID, with their own artwork. */
+export async function scanXbox(): Promise<ScannedGame[]> {
+  const script = [
+    "$ErrorActionPreference='SilentlyContinue'",
+    '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+    '$out=New-Object System.Collections.ArrayList',
+    "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.InstallLocation -and (Test-Path -LiteralPath (Join-Path $_.InstallLocation 'MicrosoftGame.config')) } | ForEach-Object {",
+    '  $p=$_; [xml]$c=Get-Content -LiteralPath (Join-Path $p.InstallLocation \'MicrosoftGame.config\') -Raw',
+    "  $exe=@($c.Game.ExecutableList.Executable)[0]; $sv=$c.Game.ShellVisuals",
+    "  $logo=$sv.Square480x480Logo; if(-not $logo){$logo=$sv.Square150x150Logo}",
+    "  $appId=if($exe.Id){$exe.Id}else{'Game'}",
+    "  [void]$out.Add([pscustomobject]@{name=$sv.DefaultDisplayName;aumid=($p.PackageFamilyName+'!'+$appId);dir=$p.InstallLocation;logo=$(if($logo){Join-Path $p.InstallLocation $logo}else{''})}) }",
+    '$out | ConvertTo-Json -Compress -Depth 2'
+  ].join('\n');
+  try {
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      windowsHide: true,
+      timeout: 60_000,
+      maxBuffer: 4 * 1024 * 1024,
+      encoding: 'utf8'
+    });
+    const text = stdout.trim();
+    if (!text) return [];
+    const parsed = JSON.parse(text) as Record<string, unknown> | Record<string, unknown>[];
+    return (Array.isArray(parsed) ? parsed : [parsed]).flatMap((x) => {
+      const name = typeof x.name === 'string' ? x.name : '';
+      const aumid = typeof x.aumid === 'string' ? x.aumid : '';
+      if (!name || name.startsWith('ms-resource:') || !/^[A-Za-z0-9._-]{1,128}_[a-z0-9]{13}![A-Za-z0-9._-]{1,64}$/.test(aumid)) return [];
+      return [
+        {
+          id: `xbox:${aumid.split('!')[0]}`,
+          name,
+          source: 'xbox' as const,
+          launchKind: 'aumid' as const,
+          launchTarget: aumid,
+          installDir: typeof x.dir === 'string' ? x.dir : null,
+          artworkUrl: null,
+          artworkFile: typeof x.logo === 'string' && x.logo ? x.logo : null
+        }
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function scanAllGames(): Promise<ScannedGame[]> {
-  const results = await Promise.allSettled([scanSteam(), scanEpic(), scanUbisoft(), scanRockstar(), scanBattleNet()]);
+  const results = await Promise.allSettled([scanSteam(), scanEpic(), scanUbisoft(), scanRockstar(), scanBattleNet(), scanGog(), scanRiotAndEa(), scanXbox()]);
   const seen = new Set<string>();
   const out: ScannedGame[] = [];
   for (const r of results) {

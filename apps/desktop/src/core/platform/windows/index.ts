@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { scanStartMenuApps } from './apps-scan';
 import { promisify } from 'node:util';
 import type { AudioState, KeyName } from '@fristy/protocol';
 import { HardwareMonitor } from '../monitor';
@@ -137,6 +138,8 @@ export function createWindowsPlatform(helperScript: string, opener: Opener): Pla
       const child = spawn('explorer.exe', [`shell:AppsFolder\\${aumid}`], { detached: true, stdio: 'ignore', shell: false });
       child.unref();
     },
+
+    scanInstalledApps: scanStartMenuApps,
 
     scanGames: scanAllGames,
     stats: () => monitor.stats(),

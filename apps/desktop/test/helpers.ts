@@ -52,6 +52,7 @@ export function fakePlatform(): Platform & { calls: Call[] } {
     openUri: rec('openUri'),
     openUrl: rec('openUrl'),
     launchAumid: rec('launchAumid'),
+    scanInstalledApps: async () => [],
     scanGames: async () => [
       {
         id: 'steam:620',

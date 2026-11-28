@@ -58,6 +58,8 @@ export function registerIpc(core: FristyCore, secrets: SecretStore, isTrustedUrl
       return core.apps.addExecutable(r.filePaths[0]);
     },
     'apps.detect': () => core.apps.addDetectedPresets(),
+    'apps.scan': () => core.apps.scanInstalled(),
+    'apps.addSelected': (p: { keys: string[] }) => core.apps.addSelected(p.keys),
     'apps.remove': (p: { id: string }) => core.store.removeApp(p.id),
     'games.list': () => core.store.listGames(true),
     'games.rescan': () => core.games.rescan(),

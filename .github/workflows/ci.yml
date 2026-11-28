@@ -57,6 +57,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Installed-app scan works on real Windows
+        run: npx vite-node scripts/check-app-scan.ts
       - name: Version
         shell: bash
         run: npm pkg set version=0.2.${{ github.run_number }} -w @fristy/desktop

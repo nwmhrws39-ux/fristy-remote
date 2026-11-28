@@ -63,6 +63,8 @@ export interface Platform {
   openUrl(url: string): Promise<void>;
   /** Launches a Microsoft Store / Xbox app by its AppUserModelID. */
   launchAumid(aumid: string): Promise<void>;
+  /** Start-menu programs and Microsoft Store apps ("aumid:<id>" paths) – read-only listing. */
+  scanInstalledApps(): Promise<{ name: string; path: string; args: string }[]>;
 
   scanGames(): Promise<ScannedGame[]>;
   stats(): Promise<Omit<SystemStats, 'ts' | 'runningGame'>>;

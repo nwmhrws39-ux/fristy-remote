@@ -28,6 +28,8 @@ export const IPC = {
   'apps.list': none,
   'apps.addDialog': none,
   'apps.detect': none,
+  'apps.scan': none,
+  'apps.addSelected': z.object({ keys: z.array(z.string().min(1).max(600)).min(1).max(500) }).strict(),
   'apps.remove': z.object({ id }).strict(),
   'games.list': none,
   'games.rescan': none,

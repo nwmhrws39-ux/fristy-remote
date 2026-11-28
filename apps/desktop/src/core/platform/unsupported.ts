@@ -36,6 +36,7 @@ export function createUnsupportedPlatform(opener?: { openExternal(url: string): 
     openUri: opener ? (u) => opener.openExternal(u) : unsupported,
     openUrl: opener ? (u) => opener.openExternal(u) : unsupported,
     launchAumid: unsupported,
+    scanInstalledApps: async () => [],
     scanGames: async () => [],
     stats: () => monitor.stats(),
     info: () => monitor.info()

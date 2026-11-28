@@ -28,6 +28,9 @@ describe('installed-app detection', () => {
       { name: 'Command Prompt', path: exe('cmd.exe'), args: '' },
       { name: 'PowerShell', path: exe('powershell.exe'), args: '' },
       { name: 'AnyDesk', path: exe('AnyDesk.exe'), args: '' },
+      { name: 'WSL', path: exe('wsl.exe'), args: '--cd ~' },
+      { name: 'Remote Desktop Connection', path: exe('mstsc.exe'), args: '' },
+      { name: 'Steps Recorder', path: exe('psr.exe'), args: '' },
       { name: 'Uninstall My Game', path: exe('unins000.exe'), args: '' },
       { name: 'Ghost', path: path.join(dir, 'missing.exe'), args: '' },
       { name: 'WhatsApp', path: 'aumid:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', args: '' },
@@ -42,7 +45,7 @@ describe('installed-app detection', () => {
     const names = found.map((a) => a.name);
     expect(names).toContain('My Game');
     expect(names).toContain('WhatsApp');
-    for (const bad of ['Command Prompt', 'PowerShell', 'AnyDesk', 'Uninstall My Game', 'Ghost', 'Bad store id', 'My Game duplicate']) expect(names).not.toContain(bad);
+    for (const bad of ['Command Prompt', 'PowerShell', 'AnyDesk', 'WSL', 'Remote Desktop Connection', 'Steps Recorder', 'Uninstall My Game', 'Ghost', 'Bad store id', 'My Game duplicate']) expect(names).not.toContain(bad);
     const g = found.find((a) => a.name === 'My Game')!;
     expect(g).toMatchObject({ args: ['-fullscreen', '--profile=a b'], source: 'startmenu', added: false });
 

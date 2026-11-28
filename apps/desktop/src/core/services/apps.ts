@@ -95,7 +95,7 @@ export function appPresets(env: NodeJS.ProcessEnv = process.env): AppPreset[] {
  * still add them by hand: shells and script hosts (they would turn "launch an
  * app" into "run any command") and remote-access tools.
  */
-const NEVER_OFFER = /^(cmd|powershell|pwsh|wt|windowsterminal|bash|wsl|git-bash|mshta|wscript|cscript|regedit|rundll32|msiexec|reg|taskmgr|mmc|anydesk|teamviewer|rustdesk|ultraviewer|parsec)\.exe$/i;
+const NEVER_OFFER = /^(cmd|powershell|powershell_ise|pwsh|wt|windowsterminal|bash|wsl|wslg|git-bash|mshta|wscript|cscript|regedit|rundll32|msiexec|reg|taskmgr|mmc|psr|mstsc|quickassist|servermanager|dfrgui|anydesk|teamviewer|rustdesk|ultraviewer|parsec)\.exe$/i;
 const NOT_AN_APP = /uninstall|uninst|הסרת|readme|read me|release notes|license|documentation|help\b|manual|website|support|safe mode|debug/i;
 
 export interface InstalledApp {

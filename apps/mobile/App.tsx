@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { AppWindow, FolderSync, Gamepad2, LayoutDashboard, LayoutGrid, Monitor, MousePointer2, Power, Settings, Volume2, Wrench, Zap, type LucideIcon } from 'lucide-react-native';
+import { AppWindow, FolderSync, Gamepad2, LayoutDashboard, LayoutGrid, Monitor, MousePointer2, Power, Settings, Volume2, Wrench, Zap, type LucideIcon, Keyboard } from 'lucide-react-native';
 import type { StringKey } from '@fristy/shared';
 import { font, radius, spacing } from '@fristy/ui';
 import { AppProvider, useApp } from './src/theme';
@@ -25,6 +25,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AdminScreen } from './src/screens/AdminScreen';
 import { ownerEnabled, startOwner } from './src/admin/owner';
 import { LegalScreen, useLegal } from './src/legal/LegalScreen';
+import { ActionLinkHandler, ShortcutsScreen } from './src/actions/ActionsUi';
 import { legalStore, loadLegal } from './src/legal/legal';
 import { isAccepted } from '@fristy/shared';
 import { LockScreen, OwnerBanners, UpdateRequiredScreen, WelcomeName, useOwner, useUpdate } from './src/admin/OwnerUi';
@@ -32,7 +33,7 @@ import { startUpdateChecks, updatesEnabled } from './src/admin/updates';
 import { ScreenScreen } from './src/screens/ScreenScreen';
 import { ToolsScreen } from './src/screens/ToolsScreen';
 
-type Tab = 'dashboard' | 'games' | 'input' | 'screen' | 'power' | 'more' | 'apps' | 'audio' | 'files' | 'macros' | 'tools' | 'settings' | 'admin';
+type Tab = 'dashboard' | 'games' | 'input' | 'screen' | 'power' | 'more' | 'apps' | 'audio' | 'files' | 'macros' | 'tools' | 'shortcuts' | 'settings' | 'admin';
 
 const MAIN_TABS: { id: Tab; icon: LucideIcon; label: StringKey }[] = [
   { id: 'dashboard', icon: LayoutDashboard, label: 'nav.dashboard' },
@@ -44,6 +45,7 @@ const MAIN_TABS: { id: Tab; icon: LucideIcon; label: StringKey }[] = [
 
 const MORE: { id: Tab; icon: LucideIcon; label: StringKey }[] = [
   { id: 'power', icon: Power, label: 'nav.power' },
+  { id: 'shortcuts', icon: Keyboard, label: 'nav.shortcuts' },
   { id: 'tools', icon: Wrench, label: 'nav.tools' },
   { id: 'macros', icon: Zap, label: 'nav.macros' },
   { id: 'apps', icon: AppWindow, label: 'nav.apps' },
@@ -173,6 +175,8 @@ function Main({ onAddComputer, onHostsChanged }: { onAddComputer: () => void; on
         return <ScreenScreen />;
       case 'tools':
         return <ToolsScreen />;
+      case 'shortcuts':
+        return <ShortcutsScreen />;
       case 'apps':
         return <AppsScreen />;
       case 'audio':
@@ -219,6 +223,7 @@ function Main({ onAddComputer, onHostsChanged }: { onAddComputer: () => void; on
       </View>
 
       <OwnerBanners />
+      <ActionLinkHandler />
       {conn.status === 'unauthorized' ? (
         <View style={{ flex: 1, padding: spacing.xl, justifyContent: 'center', gap: spacing.md }}>
           <Text style={{ color: c.text, fontSize: font.h1, fontWeight: '800', textAlign: 'center' }}>{t('notif.unauthorized')}</Text>

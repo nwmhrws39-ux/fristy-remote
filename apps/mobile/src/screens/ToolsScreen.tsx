@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ChevronLeft, ChevronRight, ClipboardPaste, MessageSquare, Presentation, Square, Upload } from 'lucide-react-native';
@@ -8,6 +8,7 @@ import { useApp } from '../theme';
 import { connection } from '../connection/manager';
 import { useCan, useConnection, useRemoteAction } from '../connection/hooks';
 import { Button, Card, ErrorText, Input, Muted, Title, haptic } from '../components/ui';
+import { addClip, clearClips, loadClips, type ClipItem } from '../actions/actions';
 
 export function ToolsScreen() {
   const { t } = useApp();
@@ -28,6 +29,17 @@ function ClipboardCard() {
   const act = useRemoteAction();
   const [text, setText] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const [history, setHistory] = useState<ClipItem[]>([]);
+  useEffect(() => {
+    void loadClips().then(setHistory);
+  }, []);
+  const send = async (value: string) => {
+    const ok = await act.run(() => connection.call('clipboard.set', { text: value.slice(0, 10_000) }));
+    if (ok) {
+      setNote(t('tools.sent'));
+      setHistory(await addClip({ text: value, dir: 'toPc' }));
+    }
+  };
   if (conn.status === 'online' && !can) {
     return (
       <Card title={t('tools.clipboard')}>
@@ -48,8 +60,7 @@ function ClipboardCard() {
             // Empty box → send whatever is on the phone's clipboard.
             const value = text || (await Clipboard.getStringAsync());
             if (!value) return;
-            const ok = await act.run(() => connection.call('clipboard.set', { text: value.slice(0, 10_000) }));
-            if (ok) setNote(t('tools.sent'));
+            await send(value);
           }}
         />
         <Button
@@ -62,11 +73,36 @@ function ClipboardCard() {
             setText(r.text);
             await Clipboard.setStringAsync(r.text);
             setNote(t('tools.copied'));
+            if (r.text) setHistory(await addClip({ text: r.text, dir: 'fromPc' }));
           }}
         />
       </View>
       {note && <Muted>{note}</Muted>}
       <ErrorText>{act.error}</ErrorText>
+      {history.length > 0 && (
+        <View style={{ marginTop: spacing.md }}>
+          <View style={{ flexDirection: row, justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <Text style={{ color: c.textMuted, fontWeight: '800', fontSize: font.tiny }}>{t('clip.history')}</Text>
+            <Pressable hitSlop={8} onPress={() => void clearClips().then(() => setHistory([]))}>
+              <Text style={{ color: c.danger, fontSize: font.tiny, fontWeight: '700' }}>{t('clip.clear')}</Text>
+            </Pressable>
+          </View>
+          {history.map((h) => (
+            <View key={h.at} style={{ flexDirection: row, alignItems: 'center', gap: spacing.sm, paddingVertical: 7, borderTopWidth: 1, borderTopColor: c.cardBorder }}>
+              <Text style={{ color: h.dir === 'toPc' ? c.accent : c.success, fontSize: font.tiny, fontWeight: '800', width: 52 }}>{h.dir === 'toPc' ? t('clip.toPc') : t('clip.fromPc')}</Text>
+              <Text style={{ color: c.text, flex: 1, fontSize: font.small }} numberOfLines={2}>
+                {h.text}
+              </Text>
+              <Pressable hitSlop={6} onPress={() => void Clipboard.setStringAsync(h.text).then(() => setNote(t('tools.copied')))}>
+                <Text style={{ color: c.textMuted, fontSize: font.tiny, fontWeight: '700' }}>{t('clip.copy')}</Text>
+              </Pressable>
+              <Pressable hitSlop={6} onPress={() => void send(h.text)}>
+                <Text style={{ color: c.accent, fontSize: font.tiny, fontWeight: '700' }}>{t('clip.resend')}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
     </Card>
   );
 }

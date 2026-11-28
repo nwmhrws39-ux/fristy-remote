@@ -15,6 +15,7 @@ import type { NotificationPrefs } from '../store/prefs';
 import { Button, Card, ConfirmDialog, Input, Muted, Title } from '../components/ui';
 import { PrivacyCard } from '../legal/PrivacyCard';
 import { UpdatesCard } from '../update/PcUpdate';
+import { SiriCard } from '../actions/ActionsUi';
 import { DocLink } from '../legal/LegalScreen';
 
 const NOTIF_LABELS: Record<keyof NotificationPrefs, string> = {
@@ -156,6 +157,7 @@ export function SettingsScreen({ onAddComputer, onHostsChanged, onOpenAdmin }: {
         </Card>
       )}
       <UpdatesCard />
+      <SiriCard />
       <PrivacyCard onReset={onHostsChanged} />
       <View style={{ alignItems: 'center', marginTop: spacing.md, gap: 6 }}>
         <View style={{ flexDirection: 'row', gap: spacing.md }}>
